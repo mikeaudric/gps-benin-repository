@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPS Bénin — Dashboard Live</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;background:#1a1a2e;color:#eee}
+*{box-sizing:border-box}
+
+#page{display:flex;flex-direction:column;height:100vh}
+
+/* ── Topbar ── */
+#topbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:6px 12px;background:#16213e;border-bottom:2px solid #0f3460;flex-shrink:0}
+.chip{display:flex;flex-direction:column;align-items:center;background:#0f3460;
+  border-radius:6px;padding:3px 10px;min-width:72px}
+.chip .v{font-size:1rem;font-weight:700;color:#00d4ff;line-height:1.2}
+.chip .l{font-size:.6rem;color:#aaa;text-transform:uppercase;letter-spacing:.05em}
+.sep{width:1px;height:28px;background:#0f3460;flex-shrink:0}
+.spd-legend{display:flex;gap:8px;align-items:center;font-size:.68rem;color:#888}
+.spd-item{display:flex;align-items:center;gap:3px}
+.spd-bar{width:18px;height:3px;border-radius:2px}
+.slicer{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:.75rem;color:#aaa;white-space:nowrap}
+#dist-val{color:#00d4ff;font-weight:700}
+input[type=range]{-webkit-appearance:none;width:100px;height:4px;border-radius:2px;outline:none;cursor:pointer;
+  background:linear-gradient(to right,#00d4ff 0%,#00d4ff var(--pct,4%),#0f3460 var(--pct,4%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+  background:#00d4ff;border:2px solid #16213e;cursor:pointer}
+
+/* ── Mode badge ── */
+.mode-badges{display:flex;gap:5px;align-items:center}
+.mbadge{display:inline-flex;align-items:center;gap:5px;font-size:.68rem;padding:3px 10px;
+  border-radius:10px;white-space:nowrap;border:1px solid transparent;text-decoration:none}
+.mbadge .bd{width:8px;height:8px;border-radius:50%;flex-shrink:0;transition:background .4s}
+.mbadge.on-live{border-color:#e74c3c;color:#e74c3c;cursor:default}
+.mbadge.on-live .bd{background:#e74c3c}
+.mbadge.on-live.live .bd{animation:bdpulse .9s ease-in-out infinite}
+.mbadge.on-live.loading .bd{background:#f39c12;animation:none}
+.mbadge.on-live.error .bd{background:#c0392b;animation:none}
+@keyframes bdpulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ── Mid ── */
+#mid{flex:1 1 0;min-height:0;display:flex;overflow:hidden}
+#left-col{flex:1;display:flex;flex-direction:column;transition:flex .15s}
+#map-wrap{flex:1;position:relative;display:flex;flex-direction:column}
+#map{flex:1}
+
+#right-col{flex:0 0 30%;display:none;flex-direction:column;overflow-y:auto;
+  background:#16213e;border-left:2px solid #0f3460}
+
+/* ── Bandeau bas ── */
+#bottom{flex:0 0 34vh;border-top:2px solid #0f3460;display:flex;flex-direction:column;overflow:hidden}
+#bot-tabs{display:flex;background:#16213e;border-bottom:1px solid #0f3460;flex-shrink:0}
+.bot-tab{background:none;border:none;color:#666;padding:7px 18px;cursor:pointer;font-size:.78rem;
+  border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .15s,border-color .15s}
+.bot-tab:hover{color:#ccc}
+.bot-tab.active{color:#00d4ff;border-bottom-color:#00d4ff}
+.bot-pane{display:none;overflow-y:auto;flex:1}
+.bot-pane.active{display:block}
+
+/* ── Accordion stationnaire ── */
+.acc-hdr{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;
+  font-size:.75rem;color:#666;background:#16213e;border-top:1px solid #0f3460;
+  user-select:none;flex-shrink:0}
+.acc-hdr:hover{color:#ccc}
+.acc-arr{transition:transform .2s;font-size:.65rem;display:inline-block}
+.acc-hdr.open .acc-arr{transform:rotate(90deg)}
+.acc-body{display:none}
+.acc-body.open{display:block}
+
+/* ── Tables ── */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.77rem;min-width:580px}
+th{background:#0f3460;padding:5px 8px;text-align:left;color:#00d4ff;font-weight:600;
+  white-space:nowrap;position:sticky;top:0;z-index:1}
+td{padding:5px 8px;border-bottom:1px solid #0f3460;white-space:nowrap;vertical-align:middle}
+tbody tr{cursor:pointer;transition:background .1s}
+tbody tr:hover td{background:#1e3358}
+tbody tr.selected td{background:#1e3a6e}
+.addr{max-width:130px;overflow:hidden;text-overflow:ellipsis;color:#9db5d0;font-size:.72rem}
+.spd{color:#2ecc71;font-weight:600}
+.tid{font-weight:600;color:#aaa}
+.nc{cursor:default !important}
+.nc:hover td{background:transparent !important}
+
+/* ── Top 3 zones (onglet bas) ── */
+.zone-tbl th{color:#f39c12}
+.zone-tbl{min-width:480px}
+.zone-badge{display:inline-flex;align-items:center;justify-content:center;
+  width:18px;height:18px;border-radius:50%;background:#f39c12;color:#000;
+  font-size:.65rem;font-weight:700;margin-right:4px}
+.zones-label{padding:6px 12px 4px;font-size:.68rem;color:#aaa;
+  text-transform:uppercase;letter-spacing:.08em;flex-shrink:0}
+
+/* ── Panneau droit ── */
+#panel-trip{display:flex;flex-direction:column;flex-shrink:0}
+#panel-hdr{padding:12px 14px;border-bottom:1px solid #0f3460}
+#ph-name{font-size:.92rem;font-weight:700;color:#00d4ff;margin-bottom:3px}
+#ph-meta{font-size:.72rem;color:#aaa;line-height:1.7}
+#ph-meta span{color:#ccc}
+.tab-bar{display:flex;border-bottom:1px solid #0f3460}
+.tab-btn{flex:1;background:none;border:none;color:#666;padding:8px 0;cursor:pointer;
+  font-size:.78rem;border-bottom:2px solid transparent;margin-bottom:-1px;
+  transition:color .15s,border-color .15s}
+.tab-btn:hover{color:#ccc}
+.tab-btn.active{color:#00d4ff;border-bottom-color:#00d4ff}
+.tab-pane{display:none;padding:10px 12px}
+.tab-pane.active{display:block}
+#chart-wrap{height:200px;position:relative}
+.stats-tbl{width:100%;font-size:.78rem;min-width:unset}
+.stats-tbl td:first-child{color:#aaa;width:55%;padding:4px 0}
+.stats-tbl td:last-child{color:#00d4ff;font-weight:600;padding:4px 0}
+.stats-tbl tr{border-bottom:1px solid #0f3460}
+
+/* ── Loaders ── */
+.loader{display:flex;align-items:center;justify-content:center;padding:20px;
+  color:#555;font-size:.8rem;gap:8px}
+.spin{width:14px;height:14px;border:2px solid #0f3460;border-top-color:#00d4ff;
+  border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="page">
+
+<!-- TOPBAR -->
+<div id="topbar">
+  <div class="chip"><span class="v" id="ind-n">—</span><span class="l">Trajets</span></div>
+  <div class="chip"><span class="v" id="ind-dist">—</span><span class="l">Distance</span></div>
+  <div class="chip"><span class="v" id="ind-dur">—</span><span class="l">Durée</span></div>
+  <div class="chip"><span class="v" id="ind-stops">—</span><span class="l">Arrêts</span></div>
+  <div class="chip"><span class="v" id="ind-stopavg">—</span><span class="l">Moy. arrêt</span></div>
+  <div class="chip"><span class="v" id="ind-spd">—</span><span class="l">V. moy</span></div>
+  <div class="chip"><span class="v" id="ind-tripavg">—</span><span class="l">Durée moy.</span></div>
+  <div class="chip"><span class="v" id="ind-filt">—</span><span class="l">Filtrés</span></div>
+  <div class="sep"></div>
+  <div class="spd-legend">
+    <div class="spd-item"><div class="spd-bar" style="background:#27ae60"></div>&lt;10</div>
+    <div class="spd-item"><div class="spd-bar" style="background:#f1c40f"></div>10–20</div>
+    <div class="spd-item"><div class="spd-bar" style="background:#e67e22"></div>20–30</div>
+    <div class="spd-item"><div class="spd-bar" style="background:#e74c3c"></div>&gt;30 km/h</div>
+  </div>
+  <div class="slicer">
+    <label>Min : <span id="dist-val">0.2</span> km</label>
+    <input type="range" id="dist-slider" min="0" max="5" step="0.1" value="0.2">
+  </div>
+  <div class="sep"></div>
+  <div class="mode-badges">
+    <div id="badge-live" class="mbadge on-live loading">
+      <span class="bd"></span><span id="rt-label">Connexion…</span>
+    </div>
+  </div>
+</div>
+
+<!-- MID -->
+<div id="mid">
+  <div id="left-col">
+    <div id="map-wrap">
+      <div id="map"></div>
+    </div>
+  </div>
+  <div id="right-col">
+    <div id="panel-trip">
+      <div id="panel-hdr">
+        <div id="ph-name"></div>
+        <div id="ph-meta"></div>
+      </div>
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="vitesse" onclick="showTab('vitesse')">📈 Vitesse</button>
+        <button class="tab-btn" data-tab="stats"   onclick="showTab('stats')">📊 Stats</button>
+        <button class="tab-btn" data-tab="stops"   onclick="showTab('stops')">📍 Arrêts</button>
+      </div>
+      <div id="tab-vitesse" class="tab-pane active">
+        <div id="chart-wrap"><canvas id="speed-chart"></canvas></div>
+      </div>
+      <div id="tab-stats" class="tab-pane">
+        <table class="stats-tbl"><tbody id="stats-body"></tbody></table>
+      </div>
+      <div id="tab-stops" class="tab-pane">
+        <div id="stops-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BANDEAU BAS -->
+<div id="bottom">
+  <div id="bot-tabs">
+    <button class="bot-tab active" data-pane="trajets"       onclick="showBotTab('trajets')">Trajets</button>
+    <button class="bot-tab"        data-pane="stationnaires" onclick="showBotTab('stationnaires')">Stationnaires (0)</button>
+    <button class="bot-tab"        data-pane="arrets"        onclick="showBotTab('arrets')">Zones d'arrêt</button>
+  </div>
+
+  <!-- Trajets -->
+  <div id="pane-trajets" class="bot-pane active">
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr>
+          <th>N°</th><th>Départ</th><th>Arrivée</th>
+          <th>Origine</th><th>Destination</th>
+          <th>Distance</th><th>Durée</th><th>V. moy</th><th>V. max</th><th>Arrêts</th>
+        </tr></thead>
+        <tbody id="trip-tbody">
+          <tr><td colspan="10" class="loader"><span class="spin"></span> Chargement Supabase…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Stationnaires -->
+  <div id="pane-stationnaires" class="bot-pane">
+    <div class="acc-hdr open" onclick="toggleAcc(this)">
+      <span class="acc-arr">▶</span>
+      <span id="stat-acc-label">Trajets stationnaires (0)</span>
+    </div>
+    <div class="acc-body open">
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>
+            <th>N°</th><th>Départ</th><th>Arrivée</th>
+            <th>Origine</th><th>Destination</th>
+            <th>Distance</th><th>Durée</th><th>V. moy</th><th>V. max</th><th>Arrêts</th>
+          </tr></thead>
+          <tbody id="stat-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zones d'arrêt -->
+  <div id="pane-arrets" class="bot-pane">
+    <div class="zones-label" id="zones-title">Top 3 zones d'arrêt</div>
+    <div class="tbl-wrap">
+      <table class="zone-tbl">
+        <thead id="zones-thead"><tr>
+          <th>#</th><th>Adresse</th><th>Visites</th><th>Durée cumul</th><th>Trajets</th>
+        </tr></thead>
+        <tbody id="zones-tbody">
+          <tr><td colspan="5" class="loader"><span class="spin"></span> Chargement…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+</div><!-- #page -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// ── Config ────────────────────────────────────────────────────────────────────
+const SB_URL    = 'https://hbmuxzrqlmsehrftijbo.supabase.co';
+const SB_KEY    = 'sb_publishable_1Ay37M_0VzDmRaRCytG4OQ_PyfeJXfI';
+const DEVICE_ID = 'lyon-poc-001';
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let sb, map, speedChart = null;
+let ALL_TRIPS = [], ALL_STOPS_GLOBAL = [];
+let selectedId = null, filterDist = 0.2;
+let tripLayers = {};
+let tripPointsCache = {}, tripStopsCache = {};
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function fmtTime(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+function fmtDate(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'});
+}
+function fmtDur(s) {
+  if (!s || s < 0) return '—';
+  const m=Math.floor(s/60), sec=Math.floor(s%60), h=Math.floor(m/60);
+  return h ? `${h}h${String(m%60).padStart(2,'0')}m` : `${m}m${String(sec).padStart(2,'0')}s`;
+}
+function fmtCoord(lat, lng) {
+  if (lat==null||lng==null) return '—';
+  return `${Number(lat).toFixed(4)}°N, ${Number(lng).toFixed(4)}°E`;
+}
+function escH(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function speedColor(v) {
+  if (v<10) return '#27ae60'; if (v<20) return '#f1c40f';
+  if (v<30) return '#e67e22'; return '#e74c3c';
+}
+function setStatus(label, state='live') {
+  document.getElementById('rt-label').textContent = label;
+  document.getElementById('badge-live').className = 'mbadge on-live ' + state;
+}
+
+// ── Géocodage Nominatim (rate limit 1 req/s, cache localStorage) ──────────────
+const geocodeCache = (() => {
+  try { return JSON.parse(localStorage.getItem('gps-geocache') || '{}'); }
+  catch(e) { return {}; }
+})();
+const geocodeQueue = [];
+let geocodingActive = false;
+
+function geocode(lat, lng) {
+  const key = `${Number(lat).toFixed(5)},${Number(lng).toFixed(5)}`;
+  if (geocodeCache[key]) return Promise.resolve(geocodeCache[key]);
+  return new Promise(resolve => {
+    geocodeQueue.push({ lat, lng, key, resolve });
+    if (!geocodingActive) _processGeocode();
+  });
+}
+
+async function _processGeocode() {
+  if (!geocodeQueue.length) { geocodingActive = false; return; }
+  geocodingActive = true;
+  const { lat, lng, key, resolve } = geocodeQueue.shift();
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&zoom=17`;
+    const res = await fetch(url, { headers:{'User-Agent':'GPS-Dashboard/1.0 (benin-project)'} });
+    const d   = await res.json();
+    const a   = d.address || {};
+    const road     = a.road || a.pedestrian || a.path || '';
+    const district = a.suburb || a.city_district || a.neighbourhood || a.town || a.city || '';
+    const parts = [road, district].filter(Boolean);
+    geocodeCache[key] = parts.join(', ') || (d.display_name||'').split(',')[0] || fmtCoord(lat,lng);
+  } catch(e) {
+    geocodeCache[key] = fmtCoord(lat, lng);
+  }
+  try { localStorage.setItem('gps-geocache', JSON.stringify(geocodeCache)); } catch(e) {}
+  resolve(geocodeCache[key]);
+  setTimeout(_processGeocode, 1100);
+}
+
+async function geocodeAllTrips() {
+  for (const trip of ALL_TRIPS) {
+    if (!trip.origin_lat) continue;
+    trip._orig_addr = await geocode(trip.origin_lat, trip.origin_lng);
+    _updateRowAddrs(trip);
+    trip._dest_addr = await geocode(trip.dest_lat, trip.dest_lng);
+    _updateRowAddrs(trip);
+  }
+}
+
+function _updateRowAddrs(trip) {
+  const row = document.querySelector(`#trip-tbody tr[data-id="${CSS.escape(trip.trip_id)}"],`+
+                                     `#stat-tbody tr[data-id="${CSS.escape(trip.trip_id)}"]`);
+  if (!row) return;
+  const cells = row.querySelectorAll('td');
+  if (cells[3] && trip._orig_addr) { cells[3].textContent = trip._orig_addr; cells[3].title = trip._orig_addr; }
+  if (cells[4] && trip._dest_addr) { cells[4].textContent = trip._dest_addr; cells[4].title = trip._dest_addr; }
+}
+
+// ── Clustering géographique (50 m) ────────────────────────────────────────────
+function distM(a, b) {
+  const dlat = (a[0]-b[0])*111000;
+  const dlon = (a[1]-b[1])*Math.cos(a[0]*Math.PI/180)*111000;
+  return Math.sqrt(dlat*dlat+dlon*dlon);
+}
+
+function clusterStops(stops, radius=50) {
+  const clusters = [];
+  for (const s of stops) {
+    if (s.lat==null||s.lng==null) continue;
+    const pos = [s.lat, s.lng];
+    let placed = false;
+    for (const cl of clusters) {
+      const n = cl.length;
+      const c = [cl.reduce((a,x)=>a+x.lat,0)/n, cl.reduce((a,x)=>a+x.lng,0)/n];
+      if (distM(pos, c) < radius) { cl.push(s); placed = true; break; }
+    }
+    if (!placed) clusters.push([s]);
+  }
+  return clusters.sort((a,b)=>b.length-a.length);
+}
+
+// ── Cache zones globales ──────────────────────────────────────────────────────
+let cachedGlobalZones = null;
+let globalZonesDirty  = true;
+let globalZonesLock   = false;
+
+async function computeGlobalZones() {
+  if (!globalZonesDirty && cachedGlobalZones !== null) return cachedGlobalZones;
+  if (globalZonesLock) return cachedGlobalZones || [];
+  globalZonesLock = true; globalZonesDirty = false;
+  try {
+    const fltIds   = new Set(getFiltered().map(t => t.trip_id));
+    const relevant = ALL_STOPS_GLOBAL.filter(s => fltIds.has(s.trip_id));
+    const top3     = clusterStops(relevant).slice(0, 3);
+    cachedGlobalZones = await Promise.all(top3.map(async cl => {
+      const clat = cl.reduce((a,s)=>a+s.lat,0)/cl.length;
+      const clng = cl.reduce((a,s)=>a+s.lng,0)/cl.length;
+      const addr = await geocode(clat, clng);
+      return {
+        addr, count: cl.length,
+        totalDur: cl.reduce((a,s)=>a+(s.duration_s||0),0),
+        trips: [...new Set(cl.map(s=>s.trip_id))],
+      };
+    }));
+  } finally {
+    globalZonesLock = false;
+  }
+  return cachedGlobalZones;
+}
+
+// ── Map ───────────────────────────────────────────────────────────────────────
+function initMap() {
+  map = L.map('map',{zoomControl:true}).setView([5.35,2.42],12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution:'© <a href="https://www.openstreetmap.org/copyright">OSM</a>',maxZoom:19
+  }).addTo(map);
+}
+
+function mkIcon(letter, bg) {
+  return L.divIcon({
+    html:`<div style="background:${bg};color:#fff;width:22px;height:22px;border-radius:50%;`+
+         `display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;`+
+         `border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${letter}</div>`,
+    className:'',iconSize:[22,22],iconAnchor:[11,11]
+  });
+}
+
+function drawPreview(trip) {
+  const {trip_id,origin_lat,origin_lng,dest_lat,dest_lng} = trip;
+  if (!origin_lat||!dest_lat) return;
+  const lyr = {preview:null,poly:null,aM:null,bM:null};
+  lyr.preview = L.polyline([[origin_lat,origin_lng],[dest_lat,dest_lng]],
+    {color:'#3498db',weight:2,opacity:0.4,dashArray:'6 4'})
+    .addTo(map).on('click',()=>handleClick(trip_id));
+  lyr.aM = L.marker([origin_lat,origin_lng],{icon:mkIcon('A','#27ae60'),opacity:0.7})
+    .addTo(map).on('click',()=>handleClick(trip_id));
+  lyr.bM = L.marker([dest_lat,dest_lng],{icon:mkIcon('B','#e74c3c'),opacity:0.7})
+    .addTo(map).on('click',()=>handleClick(trip_id));
+  tripLayers[trip_id] = lyr;
+}
+
+function drawFullPoly(trip, pts) {
+  const id  = trip.trip_id;
+  const lyr = tripLayers[id] || {};
+  if (lyr.preview) { map.removeLayer(lyr.preview); lyr.preview=null; }
+  if (lyr.poly)    { lyr.poly.forEach(p=>map.removeLayer(p)); lyr.poly=null; }
+  const polys = [];
+  for (let i=1; i<pts.length; i++) {
+    const a=pts[i-1], b=pts[i];
+    if (!a.lat||!b.lat) continue;
+    polys.push(L.polyline([[a.lat,a.lng],[b.lat,b.lng]],
+      {color:speedColor(b.speed_kmh||0),weight:3,opacity:0.9})
+      .addTo(map).on('click',()=>handleClick(id)));
+  }
+  lyr.poly = polys;
+  if (lyr.aM) lyr.aM.setOpacity(1);
+  if (lyr.bM) lyr.bM.setOpacity(1);
+  tripLayers[id] = lyr;
+}
+
+function setLayerOpacity(tripId, op) {
+  const lyr = tripLayers[tripId]; if (!lyr) return;
+  if (lyr.preview) lyr.preview.setStyle({opacity:op*0.4});
+  if (lyr.poly)    lyr.poly.forEach(p=>p.setStyle({opacity:op*0.9}));
+  if (lyr.aM)      lyr.aM.setOpacity(op*0.7);
+  if (lyr.bM)      lyr.bM.setOpacity(op*0.7);
+}
+
+// ── Panel show/hide ───────────────────────────────────────────────────────────
+function showPanel() {
+  document.getElementById('left-col').style.flex     = '0 0 70%';
+  document.getElementById('right-col').style.display = 'flex';
+  setTimeout(()=>map.invalidateSize(), 160);
+}
+function hidePanel() {
+  document.getElementById('left-col').style.flex     = '1';
+  document.getElementById('right-col').style.display = 'none';
+  setTimeout(()=>map.invalidateSize(), 160);
+}
+
+// ── Data loading ──────────────────────────────────────────────────────────────
+async function loadAllTrips() {
+  const {data,error} = await sb.from('trips').select('*').order('started_at');
+  if (error) { setStatus('Erreur DB','error'); console.error(error); return; }
+  ALL_TRIPS = data || [];
+  ALL_TRIPS.forEach(t => {
+    if (!t.origin_lat) return;
+    const kO = `${Number(t.origin_lat).toFixed(5)},${Number(t.origin_lng).toFixed(5)}`;
+    const kD = `${Number(t.dest_lat).toFixed(5)},${Number(t.dest_lng).toFixed(5)}`;
+    if (geocodeCache[kO]) t._orig_addr = geocodeCache[kO];
+    if (geocodeCache[kD]) t._dest_addr = geocodeCache[kD];
+  });
+  ALL_TRIPS.forEach(drawPreview);
+  const coords = ALL_TRIPS.filter(t=>t.origin_lat)
+    .flatMap(t=>[[t.origin_lat,t.origin_lng],[t.dest_lat,t.dest_lng]]);
+  if (coords.length) map.fitBounds(L.latLngBounds(coords),{padding:[20,20]});
+  await loadAllStops();
+  applyFilter();
+  setStatus('En direct','live');
+  geocodeAllTrips();
+  preloadAllPoints();
+}
+
+async function loadAllStops() {
+  const {data} = await sb.from('stops').select('*').order('duration_s',{ascending:false});
+  ALL_STOPS_GLOBAL = data || [];
+  ALL_TRIPS.forEach(t => {
+    const tstops = ALL_STOPS_GLOBAL.filter(s=>s.trip_id===t.trip_id);
+    t.n_stops = tstops.length;
+    const lastStop = tstops.reduce((best,s)=>
+      (!best||new Date(s.started_at)>new Date(best.started_at))?s:best, null);
+    t._corr_dur_s = Math.max(0,(t.duration_s||0)-(lastStop?lastStop.duration_s||0:0));
+  });
+  renderZones();
+}
+
+async function loadTripPoints(tripId) {
+  if (tripPointsCache[tripId]) return tripPointsCache[tripId];
+  const {data,error} = await sb.from('points')
+    .select('ts,lat,lng,speed_kmh').eq('trip_id',tripId).order('ts').limit(5000);
+  if (error) throw error;
+  tripPointsCache[tripId] = data || [];
+  return tripPointsCache[tripId];
+}
+
+async function loadTripStops(tripId) {
+  if (tripStopsCache[tripId]) return tripStopsCache[tripId];
+  const {data,error} = await sb.from('stops')
+    .select('*').eq('trip_id',tripId).order('duration_s',{ascending:false});
+  if (error) throw error;
+  tripStopsCache[tripId] = data || [];
+  return tripStopsCache[tripId];
+}
+
+// ── Filtrage ──────────────────────────────────────────────────────────────────
+function getFiltered()   { return ALL_TRIPS.filter(t=>(t.distance_m||0)/1000>=filterDist); }
+function getStationary() { return ALL_TRIPS.filter(t=>(t.distance_m||0)/1000<filterDist); }
+
+function applyFilter() {
+  const flt=getFiltered(), stat=getStationary();
+  updateIndicators(flt,stat);
+  renderTable(flt);
+  renderStat(stat);
+  const fltIds = new Set(flt.map(t=>t.trip_id));
+  ALL_TRIPS.forEach(t=>{
+    const lyr=tripLayers[t.trip_id]; if (!lyr) return;
+    const show=fltIds.has(t.trip_id);
+    ['preview','aM','bM'].forEach(k=>{if(lyr[k]) show?lyr[k].addTo(map):map.removeLayer(lyr[k]);});
+    if (lyr.poly) lyr.poly.forEach(p=>show?p.addTo(map):map.removeLayer(p));
+  });
+  if (selectedId&&!fltIds.has(selectedId)) deselect();
+  document.querySelector('[data-pane="stationnaires"]').textContent=`Stationnaires (${stat.length})`;
+  globalZonesDirty = true;
+  if (!selectedId) renderZones();
+}
+
+// ── Indicateurs ───────────────────────────────────────────────────────────────
+function updateIndicators(flt, stat) {
+  const dist     = flt.reduce((a,t)=>a+(t.distance_m||0)/1000,0);
+  const durTotal = flt.reduce((a,t)=>a+(t._corr_dur_s||0),0);
+  const avgDur   = flt.length ? Math.round(durTotal/flt.length) : 0;
+  const stops    = flt.reduce((a,t)=>a+(t.n_stops||0),0);
+  const interStops = flt.flatMap(t => {
+    const tstops = ALL_STOPS_GLOBAL.filter(s=>s.trip_id===t.trip_id);
+    if (tstops.length < 2) return [];
+    return [...tstops].sort((a,b)=>new Date(a.started_at)-new Date(b.started_at)).slice(0,-1);
+  });
+  const stopAvg = interStops.length
+    ? Math.round(interStops.reduce((a,s)=>a+(s.duration_s||0),0)/interStops.length) : 0;
+
+  document.getElementById('ind-n').textContent       = flt.length;
+  document.getElementById('ind-dist').textContent    = dist.toFixed(2)+' km';
+  document.getElementById('ind-dur').textContent     = fmtDur(durTotal);
+  document.getElementById('ind-stops').textContent   = stops;
+  document.getElementById('ind-stopavg').textContent = stopAvg ? fmtDur(stopAvg) : '—';
+  document.getElementById('ind-tripavg').textContent = fmtDur(avgDur);
+  document.getElementById('ind-filt').textContent    = stat.length;
+  _refreshIndSpd(flt);
+}
+
+function _refreshIndSpd(flt) {
+  flt = flt || getFiltered();
+  const speeds = flt.flatMap(t=>{
+    const pts=tripPointsCache[t.trip_id];
+    return pts ? pts.map(p=>p.speed_kmh||0).filter(v=>v>0) : [];
+  });
+  document.getElementById('ind-spd').textContent =
+    speeds.length ? (speeds.reduce((a,v)=>a+v,0)/speeds.length).toFixed(1)+' km/h' : '—';
+}
+
+async function preloadAllPoints() {
+  for (const t of ALL_TRIPS) {
+    try {
+      await loadTripPoints(t.trip_id);
+      _refreshIndSpd();
+      renderTable(getFiltered());
+    } catch(e) { /* ignore */ }
+  }
+}
+
+// ── Tables ────────────────────────────────────────────────────────────────────
+function rowHtml(t, clickable) {
+  const cls  = clickable ? (selectedId===t.trip_id?' class="selected"':'') : ' class="nc"';
+  const oc   = clickable ? ` onclick="handleClick('${escH(t.trip_id)}')"` : '';
+  const did  = escH(t.trip_id.replace(DEVICE_ID+'-trip-','T'));
+  const orig = t._orig_addr || fmtCoord(t.origin_lat,t.origin_lng);
+  const dest = t._dest_addr || fmtCoord(t.dest_lat,t.dest_lng);
+  const pts  = tripPointsCache[t.trip_id];
+  const mvs  = pts ? pts.map(p=>p.speed_kmh||0).filter(v=>v>0) : null;
+  const vmoy = mvs&&mvs.length ? (mvs.reduce((a,v)=>a+v,0)/mvs.length).toFixed(1) : '—';
+  const vmax = mvs&&mvs.length ? Math.max(...mvs).toFixed(1) : '—';
+  return `<tr data-id="${escH(t.trip_id)}"${oc}${cls}>
+    <td class="tid">${did}</td>
+    <td>${fmtDate(t.started_at)} ${fmtTime(t.started_at)}</td>
+    <td>${fmtTime(t.ended_at)}</td>
+    <td class="addr" title="${escH(orig)}">${escH(orig)}</td>
+    <td class="addr" title="${escH(dest)}">${escH(dest)}</td>
+    <td>${((t.distance_m||0)/1000).toFixed(3)} km</td>
+    <td>${fmtDur(t._corr_dur_s??t.duration_s??0)}</td>
+    <td class="spd">${vmoy}</td>
+    <td class="spd">${vmax}</td>
+    <td>${t.n_stops||0}</td>
+  </tr>`;
+}
+function renderTable(trips) {
+  document.getElementById('trip-tbody').innerHTML = trips.length
+    ? trips.map(t=>rowHtml(t,true)).join('')
+    : '<tr><td colspan="10" style="color:#555;text-align:center;padding:12px">Aucun trajet</td></tr>';
+}
+function renderStat(trips) {
+  document.getElementById('stat-acc-label').textContent=`Trajets stationnaires (${trips.length})`;
+  document.getElementById('stat-tbody').innerHTML = trips.length
+    ? trips.map(t=>rowHtml(t,false)).join('')
+    : '<tr><td colspan="10" style="color:#555;text-align:center;padding:12px">Aucun stationnaire</td></tr>';
+}
+
+// ── Accordion ─────────────────────────────────────────────────────────────────
+function toggleAcc(hdr) {
+  hdr.classList.toggle('open');
+  hdr.nextElementSibling.classList.toggle('open');
+}
+
+// ── Zones d'arrêt (onglet bas) ────────────────────────────────────────────────
+async function renderZones(stops) {
+  const title = document.getElementById('zones-title');
+  const thead = document.getElementById('zones-thead');
+  const tbody = document.getElementById('zones-tbody');
+
+  if (stops !== undefined) {
+    const num = selectedId ? selectedId.replace(DEVICE_ID+'-trip-','Trajet ') : '';
+    title.textContent = `Top 3 arrêts — ${num}`;
+    thead.innerHTML = '<tr><th>#</th><th>Position</th><th>Durée arrêt</th><th>Heure</th></tr>';
+    const top3 = [...stops].sort((a,b)=>(b.duration_s||0)-(a.duration_s||0)).slice(0,3);
+    tbody.innerHTML = top3.length
+      ? top3.map((s,i)=>`<tr class="nc">
+          <td><span class="zone-badge">${i+1}</span></td>
+          <td class="addr">${fmtCoord(s.lat,s.lng)}</td>
+          <td>${fmtDur(s.duration_s)}</td>
+          <td>${fmtTime(s.started_at)}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="4" style="color:#555;text-align:center;padding:10px">Aucun arrêt</td></tr>';
+  } else {
+    title.textContent = "Top 3 zones d'arrêt";
+    thead.innerHTML = '<tr><th>#</th><th>Adresse</th><th>Visites</th><th>Durée cumul</th><th>Trajets</th></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="loader"><span class="spin"></span> Calcul zones…</td></tr>';
+    const zones = await computeGlobalZones();
+    tbody.innerHTML = zones.length
+      ? zones.map((z,i)=>`<tr class="nc">
+          <td><span class="zone-badge">${i+1}</span></td>
+          <td class="addr" title="${escH(z.addr)}" style="max-width:160px">${escH(z.addr)}</td>
+          <td>${z.count} visite${z.count>1?'s':''}</td>
+          <td>${fmtDur(z.totalDur)}</td>
+          <td>${z.trips.map(id=>escH(id.replace(DEVICE_ID+'-trip-','T'))).join(', ')}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="5" style="color:#555;text-align:center;padding:10px">Aucune zone</td></tr>';
+  }
+}
+
+// ── Onglets bas ───────────────────────────────────────────────────────────────
+function showBotTab(name) {
+  document.querySelectorAll('.bot-tab').forEach(b=>b.classList.toggle('active',b.dataset.pane===name));
+  document.querySelectorAll('.bot-pane').forEach(p=>p.classList.toggle('active',p.id==='pane-'+name));
+}
+
+// ── Sélection trajet ──────────────────────────────────────────────────────────
+function handleClick(id) { if (selectedId===id) deselect(); else select(id); }
+
+async function select(id) {
+  selectedId = id;
+  const trip = ALL_TRIPS.find(t=>t.trip_id===id);
+  if (!trip) return;
+
+  getFiltered().forEach(t=>setLayerOpacity(t.trip_id, t.trip_id===id?1:0.12));
+  document.querySelectorAll('#trip-tbody tr').forEach(r=>
+    r.classList.toggle('selected', r.dataset.id===id));
+
+  const num = id.replace(DEVICE_ID+'-trip-','T');
+  document.getElementById('ph-name').textContent = `Trajet ${num}`;
+  document.getElementById('ph-meta').innerHTML =
+    `<span>${fmtDate(trip.started_at)} ${fmtTime(trip.started_at)} → ${fmtTime(trip.ended_at)}</span><br>`+
+    `<span>${((trip.distance_m||0)/1000).toFixed(3)} km</span>  `+
+    `<span>${fmtDur(trip._corr_dur_s??trip.duration_s)}</span>  `+
+    `<span>${trip.point_count||0} pts GPS</span>`;
+
+  showPanel();
+
+  if (trip.origin_lat&&trip.dest_lat)
+    map.fitBounds([[trip.origin_lat,trip.origin_lng],[trip.dest_lat,trip.dest_lng]],{padding:[40,40]});
+
+  const activeTab = document.querySelector('.tab-btn.active').dataset.tab;
+  await showTab(activeTab, trip);
+
+  const stops = await loadTripStops(id);
+
+  const lyr = tripLayers[id] || {};
+  (lyr.stopMs||[]).forEach(m=>map.removeLayer(m));
+  lyr.stopMs = stops.filter(s=>s.lat&&s.lng).map(s=>{
+    const durStr=fmtDur(s.duration_s), timeStr=fmtTime(s.started_at);
+    const cm = L.circleMarker([s.lat,s.lng],
+      {radius:6,color:'#f39c12',fillColor:'#f39c12',fillOpacity:.85,weight:2})
+      .bindTooltip(`${durStr} · ${timeStr}`,{direction:'top',sticky:false})
+      .addTo(map);
+    geocode(s.lat,s.lng).then(addr=>{
+      if (map.hasLayer(cm))
+        cm.setTooltipContent(`<b>${durStr}</b> · ${timeStr}<br><small>${addr}</small>`);
+    });
+    return cm;
+  });
+  tripLayers[id] = lyr;
+
+  renderZones(stops);
+}
+
+function deselect() {
+  const prevId = selectedId;
+  selectedId = null;
+  if (prevId && tripLayers[prevId])
+    (tripLayers[prevId].stopMs||[]).forEach(m=>map.removeLayer(m));
+  getFiltered().forEach(t=>setLayerOpacity(t.trip_id,1));
+  document.querySelectorAll('#trip-tbody tr.selected').forEach(r=>r.classList.remove('selected'));
+  if (speedChart) { speedChart.destroy(); speedChart=null; }
+  hidePanel();
+  renderZones();
+}
+
+// ── Onglets panneau droit ─────────────────────────────────────────────────────
+async function showTab(name, trip) {
+  trip = trip || ALL_TRIPS.find(t=>t.trip_id===selectedId);
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+name));
+  if (!trip) return;
+  if (name==='vitesse') await renderChart(trip);
+  if (name==='stats')   renderStats(trip);
+  if (name==='stops')   await renderStopsTab(trip);
+}
+
+// ── Chart vitesse ─────────────────────────────────────────────────────────────
+async function renderChart(trip) {
+  const id = trip.trip_id;
+  document.getElementById('chart-wrap').innerHTML =
+    '<div class="loader"><span class="spin"></span> Chargement points…</div>';
+  let pts;
+  try { pts = await loadTripPoints(id); }
+  catch(e) {
+    document.getElementById('chart-wrap').innerHTML =
+      '<p style="color:#e74c3c;text-align:center;padding:16px;font-size:.8rem">Erreur chargement</p>';
+    return;
+  }
+  document.getElementById('chart-wrap').innerHTML = '<canvas id="speed-chart"></canvas>';
+  drawFullPoly(trip, pts);
+  const coords = pts.filter(p=>p.lat).map(p=>[p.lat,p.lng]);
+  if (coords.length>1) map.fitBounds(L.latLngBounds(coords),{padding:[30,30]});
+  if (speedChart) { speedChart.destroy(); speedChart=null; }
+  if (!pts.length) return;
+
+  _refreshIndSpd();
+
+  const t0  = new Date(pts[0].ts).getTime();
+  const ss  = pts.map(p=>[Math.round((new Date(p.ts)-t0)/1000), p.speed_kmh||0]);
+  const mvg = ss.map(p=>p[1]).filter(v=>v>0);
+  const avg = mvg.length ? (mvg.reduce((a,v)=>a+v,0)/mvg.length).toFixed(1) : 0;
+  const labels = ss.map(p=>{const m=Math.floor(p[0]/60),s=p[0]%60;return `${m}:${String(s).padStart(2,'0')}`;});
+  const ctx = document.getElementById('speed-chart').getContext('2d');
+  speedChart = new Chart(ctx,{
+    type:'line',
+    data:{labels,datasets:[
+      {label:'Vitesse (km/h)',data:ss.map(p=>p[1]),
+       borderColor:'#3498db',backgroundColor:'rgba(52,152,219,.1)',
+       fill:true,tension:.4,pointRadius:0,pointHoverRadius:3,borderWidth:2,order:1},
+      {label:`Moy. ${avg} km/h`,data:Array(labels.length).fill(parseFloat(avg)),
+       borderColor:'#f39c12',borderDash:[6,3],borderWidth:1.5,pointRadius:0,fill:false,order:0}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,animation:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{labels:{color:'#aaa',font:{size:10},boxWidth:20}},
+        tooltip:{backgroundColor:'#0f3460',titleColor:'#aaa',bodyColor:'#eee',
+          callbacks:{label:c=>` ${c.parsed.y.toFixed(1)} km/h`}}
+      },
+      scales:{
+        x:{ticks:{color:'#555',maxTicksLimit:10,font:{size:9}},grid:{color:'#1e2d5a'},
+           title:{display:true,text:'min:sec depuis départ',color:'#444',font:{size:9}}},
+        y:{min:0,ticks:{color:'#555',font:{size:9}},grid:{color:'#1e2d5a'},
+           title:{display:true,text:'km/h',color:'#444',font:{size:9}}}
+      }}
+  });
+}
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+function renderStats(trip) {
+  const rows = [
+    ['Trajet ID',   trip.trip_id],
+    ['Départ',      fmtDate(trip.started_at)+' '+fmtTime(trip.started_at)],
+    ['Arrivée',     fmtTime(trip.ended_at)],
+    ['Origine',     trip._orig_addr||fmtCoord(trip.origin_lat,trip.origin_lng)],
+    ['Destination', trip._dest_addr||fmtCoord(trip.dest_lat,trip.dest_lng)],
+    ['Distance',    ((trip.distance_m||0)/1000).toFixed(3)+' km'],
+    ['Durée corrigée', fmtDur(trip._corr_dur_s??trip.duration_s)],
+    ['Points GPS',  trip.point_count||0],
+    ['Arrêts',      trip.n_stops||0],
+    ['Sync status', trip.sync_status||'—'],
+  ];
+  document.getElementById('stats-body').innerHTML =
+    rows.map(r=>`<tr><td>${r[0]}</td><td>${escH(String(r[1]))}</td></tr>`).join('');
+}
+
+// ── Tab Arrêts (panneau droit) ────────────────────────────────────────────────
+async function renderStopsTab(trip) {
+  document.getElementById('stops-body').innerHTML =
+    '<div class="loader"><span class="spin"></span> Chargement…</div>';
+  let stops;
+  try { stops = await loadTripStops(trip.trip_id); } catch(e) { return; }
+  if (!stops.length) {
+    document.getElementById('stops-body').innerHTML =
+      '<p style="color:#555;text-align:center;padding:16px;font-size:.8rem">Aucun arrêt</p>';
+    return;
+  }
+  document.getElementById('stops-body').innerHTML = `
+    <table class="stats-tbl"><tbody>
+      ${stops.map((s,i)=>`
+        <tr><td>Arrêt ${i+1}</td><td>${fmtDur(s.duration_s)}</td></tr>
+        <tr><td>Heure</td><td>${fmtTime(s.started_at)} → ${fmtTime(s.ended_at)}</td></tr>
+        <tr><td>Position</td><td>${fmtCoord(s.lat,s.lng)}</td></tr>
+      `).join('<tr><td colspan="2" style="height:6px"></td></tr>')}
+    </tbody></table>`;
+}
+
+// ── Realtime Supabase ─────────────────────────────────────────────────────────
+function subscribeRealtime() {
+  sb.channel('gps-trips')
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'trips'}, payload=>{
+      const trip=payload.new;
+      if (!ALL_TRIPS.find(t=>t.trip_id===trip.trip_id)) {
+        ALL_TRIPS.push(trip);
+        drawPreview(trip);
+        applyFilter();
+        setStatus('Nouveau trajet !','live');
+        setTimeout(()=>setStatus('En direct','live'),3000);
+        geocode(trip.origin_lat,trip.origin_lng).then(a=>{ trip._orig_addr=a; _updateRowAddrs(trip); });
+        geocode(trip.dest_lat,trip.dest_lng).then(a=>{ trip._dest_addr=a; _updateRowAddrs(trip); });
+      }
+    })
+    .subscribe(status=>{
+      if (status==='SUBSCRIBED') setStatus('En direct','live');
+      else if (status==='CLOSED') setStatus('Déconnecté','error');
+    });
+}
+
+// ── Slicer ────────────────────────────────────────────────────────────────────
+const slider = document.getElementById('dist-slider');
+slider.addEventListener('input',()=>{
+  filterDist = parseFloat(slider.value);
+  document.getElementById('dist-val').textContent = filterDist.toFixed(1);
+  slider.style.setProperty('--pct',(filterDist/5*100)+'%');
+  applyFilter();
+});
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', async ()=>{
+  initMap();
+  hidePanel();
+  slider.style.setProperty('--pct',(filterDist/5*100)+'%');
+  (function(){
+    const today=new Date(), from=new Date(today);
+    from.setDate(today.getDate()-30);
+    const fmt=d=>d.toISOString().slice(0,10);
+  })();
+  const {createClient} = supabase;
+  sb = createClient(SB_URL,SB_KEY);
+  setStatus('Connexion…','loading');
+  await loadAllTrips();
+  subscribeRealtime();
+});
+</script>
+</body>
+</html>
